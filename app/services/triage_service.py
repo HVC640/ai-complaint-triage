@@ -18,6 +18,7 @@ class TriageService:
         metadata = DecisionMetadata(
             source=DecisionSource.AI,
             provider=self.ai_provider.__class__.__name__,
+            model=self.ai_provider.model,
         )
 
         return TriageResult(
