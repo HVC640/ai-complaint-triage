@@ -1,8 +1,15 @@
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
+from pydantic import ValidationError
 
 from app.ai.base import AIProvider
+from app.ai.exceptions import (
+    AIInvalidResponseError,
+    AIRequestRejectedError,
+    provider_error_for_status,
+    retry_with_backoff,
+)
 from app.ai.schemas import AIProviderResponse
 from app.core.config import Settings
 from app.domain.models import Complaint, TriageDecision
@@ -41,6 +48,7 @@ class GeminiProvider(AIProvider):
         self.client = base_client.aio
         self.model = settings.gemini_model
 
+    @retry_with_backoff()
     async def generate_structured(
         self,
         complaint: Complaint,
@@ -57,27 +65,28 @@ class GeminiProvider(AIProvider):
                 ),
             )
         except APIError as exc:
-            raise RuntimeError(
-                f"Gemini API error ({exc.code}): {exc.message}"
-            ) from exc
+            status_code = exc.code if isinstance(exc.code, int) else None
+            message = f"Gemini API error ({exc.code}): {exc.message}"
+            raise provider_error_for_status(status_code, message) from exc
 
         # Check if Gemini blocked the prompt or response (equivalent to OpenAI's refusal)
         if not response.candidates:
             block_reason = getattr(response.prompt_feedback, "block_reason", "unknown")
-            raise RuntimeError(f"Gemini blocked the request: {block_reason}")
+            raise AIRequestRejectedError(f"Gemini blocked the request: {block_reason}")
 
         finish_reason = response.candidates[0].finish_reason
         if finish_reason == types.FinishReason.SAFETY:
-            raise RuntimeError("Gemini refused the request due to safety filters")
+            raise AIRequestRejectedError("Gemini refused the request due to safety filters")
 
         if response.parsed is None:
-            raise RuntimeError(
+            raise AIInvalidResponseError(
                 f"Gemini returned no structured result (finish_reason={finish_reason})"
             )
 
-        return TriageDecision.model_validate(
-            response.parsed
-        )
+        try:
+            return TriageDecision.model_validate(response.parsed)
+        except ValidationError as exc:
+            raise AIInvalidResponseError("Gemini response failed schema validation") from exc
 
     async def close(self) -> None:
         """Optional cleanup hook to call during FastAPI/app shutdown."""

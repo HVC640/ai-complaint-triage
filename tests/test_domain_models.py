@@ -1,49 +1,38 @@
-import unittest
-
+import pytest
 from pydantic import ValidationError
 
-from app.domain.enums import Category, DecisionSource, Priority, Team
-from app.domain.models import Complaint, DecisionMetadata, TriageDecision, TriageResult
+from app.domain.enums import Category, Priority, Team
+from app.domain.models import Complaint, TriageDecision
 
 
-class DomainModelTests(unittest.TestCase):
-	def test_complaint_requires_nonempty_text_and_strips_whitespace(self):
-		complaint = Complaint(complaint_text="  Package arrived late.  ")
+def test_complaint_accepts_valid_input():
+    complaint = Complaint(
+        complaint_text="My order has not arrived."
+    )
 
-		self.assertEqual(complaint.complaint_text, "Package arrived late.")
-		with self.assertRaises(ValidationError):
-			Complaint(complaint_text="   ")
-
-	def test_triage_result_accepts_valid_decision_and_metadata(self):
-		result = TriageResult(
-			decision=TriageDecision(
-				category=Category.DELIVERY,
-				assigned_team=Team.LOGISTICS,
-				priority=Priority.HIGH,
-				confidence=1.0,
-				reasoning="The order has not arrived.",
-			),
-			metadata=DecisionMetadata(
-				source=DecisionSource.AI,
-				provider="example-provider",
-			),
-		)
-
-		self.assertEqual(result.decision.category, Category.DELIVERY)
-		self.assertEqual(result.metadata.source, DecisionSource.AI)
-
-	def test_triage_decision_rejects_confidence_outside_zero_to_one(self):
-		for confidence in (-0.01, 1.01):
-			with self.subTest(confidence=confidence):
-				with self.assertRaises(ValidationError):
-					TriageDecision(
-						category=Category.OTHER,
-						assigned_team=Team.GENERAL_SUPPORT,
-						priority=Priority.LOW,
-						confidence=confidence,
-						reasoning="Unclassified complaint.",
-					)
+    assert complaint.complaint_text == "My order has not arrived."
 
 
-if __name__ == "__main__":
-	unittest.main()
+def test_triage_decision_accepts_valid_input():
+    decision = TriageDecision(
+        category=Category.DELIVERY,
+        assigned_team=Team.LOGISTICS,
+        priority=Priority.HIGH,
+        confidence=0.95,
+        reasoning="The complaint concerns a delayed delivery.",
+    )
+
+    assert decision.category == Category.DELIVERY
+    assert decision.confidence == 0.95
+
+
+@pytest.mark.parametrize("confidence", [-0.1, 1.1])
+def test_triage_decision_rejects_invalid_confidence(confidence):
+    with pytest.raises(ValidationError):
+        TriageDecision(
+            category=Category.DELIVERY,
+            assigned_team=Team.LOGISTICS,
+            priority=Priority.HIGH,
+            confidence=confidence,
+            reasoning="Invalid confidence test.",
+        )

@@ -67,3 +67,6 @@ class OpenAIProvider(AIProvider):
         return TriageDecision.model_validate(
             message.parsed.model_dump()
         )
+
+    async def close(self) -> None:
+        await self.client.close()

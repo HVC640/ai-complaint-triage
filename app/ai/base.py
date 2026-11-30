@@ -10,3 +10,7 @@ class AIProvider(ABC):
         complaint: Complaint,
     ) -> TriageDecision:
         ...
+    
+    @abstractmethod
+    async def close(self) -> None:
+        ...
